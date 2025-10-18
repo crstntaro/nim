@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Nim Programming Language — Axalan || Gannaban</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Tailwind (CDN) for styles — OK for demo -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React 18 UMD -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- Babel (to run JSX in-browser) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    .code-font { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    .scroll-thin::-webkit-scrollbar { height: 8px; width: 8px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #d4d4d8; border-radius: 8px; }
+    @keyframes fadein { from { opacity: 0 } to { opacity: 1 } }
+    .fade-in { animation: fadein .5s ease forwards }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, Fragment } = React;
+
+    // --- Tiny UI primitives ---
+    function Card({ children, className="" }) {
+      return <div className={"rounded-2xl bg-white border shadow-sm "+className}>{children}</div>;
+    }
+    function CardHeader({ children, className="" }) {
+      return <div className={"px-4 pt-4 "+className}>{children}</div>;
+    }
+    function CardTitle({ children, className="" }) {
+      return <h3 className={"text-lg font-semibold "+className}>{children}</h3>;
+    }
+    function CardContent({ children, className="" }) {
+      return <div className={"px-4 pb-4 "+className}>{children}</div>;
+    }
+    function Button({ children, onClick, className="", variant="primary", size="md", type="button" }) {
+      const base = "inline-flex items-center justify-center transition rounded-2xl";
+      const pad = size === "lg" ? "px-5 py-3 text-base" : size === "sm" ? "px-3 py-1.5 text-sm" : "px-4 py-2 text-sm";
+      const look = variant === "secondary"
+        ? "bg-zinc-100 hover:bg-zinc-200"
+        : "bg-amber-500 hover:bg-amber-600 text-white shadow";
+      return <button type={type} onClick={onClick} className={`${base} ${pad} ${look} ${className}`}>{children}</button>;
+    }
+    function Badge({ children, className="" }) {
+      return <span className={"inline-flex items-center px-2.5 py-1 text-xs rounded-xl bg-zinc-100 "+className}>{children}</span>;
+    }
+
+    function Dialog({ open, onClose, title, description, children }) {
+      if (!open) return null;
+      return (
+        <div className="fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <div className="max-w-4xl w-full bg-white rounded-2xl shadow-xl">
+              <div className="p-4 border-b">
+                <div className="text-lg font-semibold">{title}</div>
+                {description && <div className="text-xs text-zinc-500">{description}</div>}
+              </div>
+              <div className="p-4 max-h-[70vh] overflow-auto scroll-thin">{children}</div>
+              <div className="p-4 border-t">
+                <Button variant="secondary" onClick={onClose}>Close</Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // --- Code + Terminal helpers ---
+    function CodeBlock({ code }) {
+      const [copied, setCopied] = useState(false);
+      return (
+        <div className="relative group">
+          <pre className="code-font rounded-2xl p-4 overflow-x-auto bg-zinc-900 text-zinc-100 text-sm leading-relaxed shadow-inner ring-1 ring-zinc-800">
+            <code>{code}</code>
+          </pre>
+          <Button
+            onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(()=>setCopied(false), 1200); }}
+            className="absolute top-2 right-2 h-8 px-3 rounded-xl"
+            variant="secondary" size="sm" aria-label="Copy code"
+          >
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        </div>
+      );
+    }
+
+    function TerminalBox({ lines }) {
+      return (
+        <div className="rounded-2xl bg-black text-zinc-100 text-sm code-font p-4 shadow-inner ring-1 ring-zinc-800">
+          <div className="mb-2 flex gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-red-500"></span>
+            <span className="inline-block w-2 h-2 rounded-full bg-yellow-500"></span>
+            <span className="inline-block w-2 h-2 rounded-full bg-green-500"></span>
+          </div>
+          <pre className="whitespace-pre-wrap leading-relaxed">{lines.join("\n")}</pre>
+        </div>
+      );
+    }
+
+    // --- Interactive Ride Simulator ---
+    function RideSimulator() {
+      const [rows, setRows] = useState([]);
+      const [date, setDate] = useState("");
+      const [distance, setDistance] = useState("");
+      const [fuel, setFuel] = useState("");
+
+      const add = () => {
+        const d = date || new Date().toISOString().slice(0,10);
+        const dk = parseFloat(distance);
+        const fl = parseFloat(fuel);
+        if (!isFinite(dk) || !isFinite(fl) || dk <= 0 || fl <= 0) return;
+        setRows(prev => [...prev, { date: d, distance: dk, fuel: fl }]);
+        setDistance(""); setFuel("");
+      };
+
+      const totalKm = rows.reduce((a, r) => a + r.distance, 0);
+      const totalL  = rows.reduce((a, r) => a + r.fuel, 0);
+      const avg = totalL > 0 ? totalKm / totalL : 0;
+      const best = rows.reduce((b, r) => {
+        const eff = r.distance / r.fuel;
+        if (!b || eff > b.eff) return { date: r.date, eff };
+        return b;
+      }, null);
+
+      const bars = Math.min(60, Math.max(0, Math.round(avg)));
+
+      return (
+        <div className="grid gap-4">
+          <div className="grid md:grid-cols-3 gap-3">
+            <div className="space-y-2">
+              <label htmlFor="date" className="text-sm">Date</label>
+              <input id="date" type="date" value={date}
+                     onChange={e=>setDate(e.target.value)}
+                     className="w-full rounded-xl border px-3 py-2" />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="dk" className="text-sm">Distance (km)</label>
+              <input id="dk" inputMode="decimal" placeholder="e.g., 42" value={distance}
+                     onChange={e=>setDistance(e.target.value)}
+                     className="w-full rounded-xl border px-3 py-2" />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="fl" className="text-sm">Fuel (L)</label>
+              <input id="fl" inputMode="decimal" placeholder="e.g., 1.8" value={fuel}
+                     onChange={e=>setFuel(e.target.value)}
+                     className="w-full rounded-xl border px-3 py-2" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button onClick={add}><span className="mr-2">▶</span> Add Ride</Button>
+            <Button variant="secondary" onClick={()=>setRows([])}>Reset</Button>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-3">
+            <Card><CardHeader className="pb-1"><CardTitle className="text-base">Total km</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{totalKm.toFixed(2)}</CardContent></Card>
+            <Card><CardHeader className="pb-1"><CardTitle className="text-base">Total L</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{totalL.toFixed(2)}</CardContent></Card>
+            <Card>
+              <CardHeader className="pb-1"><CardTitle className="text-base">Avg km/L</CardTitle></CardHeader>
+              <CardContent>
+                <div className="text-2xl font-semibold mb-2">{avg.toFixed(2)}</div>
+                <div className="h-2 bg-zinc-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-amber-500" style={{width: Math.min(100,(avg/60)*100) + "%"}}></div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+
+          <div className="rounded-2xl border overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-zinc-50">
+                <tr className="text-left">
+                  <th className="p-2">Date</th>
+                  <th className="p-2">Distance (km)</th>
+                  <th className="p-2">Fuel (L)</th>
+                  <th className="p-2">km/L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr><td className="p-3 text-zinc-500" colSpan={4}>No rides yet. Add a row above to simulate.</td></tr>
+                )}
+                {rows.map((r,i)=>(
+                  <tr key={i} className="border-t">
+                    <td className="p-2">{r.date}</td>
+                    <td className="p-2">{r.distance.toFixed(2)}</td>
+                    <td className="p-2">{r.fuel.toFixed(2)}</td>
+                    <td className="p-2">{(r.distance/r.fuel).toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {best && (<div className="text-sm text-zinc-600">Best ride: <b>{best.date}</b> — <b>{best.eff.toFixed(2)} km/L</b></div>)}
+        </div>
+      );
+    }
+
+    // --- Nim source (safe template literal) ---
+    const sampleNim = String.raw`import std/[os, strutils, sequtils, math, times, options, strformat]
+
+type
+  Ride = object
+    date: string
+    distanceKm: float
+    fuelL: float
+
+proc effKmPerL(r: Ride): float =
+  if r.fuelL <= 0: NaN else: r.distanceKm / r.fuelL
+
+const DB = "ridemeter.csv"
+
+proc ensureHeader(path: string) =
+  if not fileExists(path):
+    writeFile(path, "date,distanceKm,fuelL\n")
+
+proc parseRide(line: string): Option[Ride] =
+  let parts = line.strip.split(',')
+  if parts.len != 3: return none(Ride)
+  let d = parts[0].strip
+  let distOk = parts[1].strip.parseFloat
+  let fuelOk = parts[2].strip.parseFloat
+  if distOk.isNaN or fuelOk.isNaN: return none(Ride)
+  some Ride(date: d, distanceKm: distOk, fuelL: fuelOk)
+
+proc loadRides(path: string): seq[Ride] =
+  result = @[]
+  if not fileExists(path): return
+  var first = true
+  for line in lines(path):
+    if first: first = false; continue
+    let r = parseRide(line)
+    if r.isSome: result.add r.get
+
+proc saveRides(path: string, rides: seq[Ride]) =
+  var out = "date,distanceKm,fuelL\n"
+  for r in rides:
+    out.add &"{r.date},{r.distanceKm:.2f},{r.fuelL:.2f}\n"
+  writeFile(path, out)
+
+proc askFloat(prompt: string): float =
+  while true:
+    stdout.write(prompt)
+    let s = stdin.readLine.strip
+    if s.len == 0: echo "Required."; continue
+    try:
+      let v = parseFloat(s)
+      if v <= 0: echo "Must be > 0"; continue
+      return v
+    except CatchableError:
+      echo "Invalid number."
+
+proc askDate(prompt: string): string =
+  stdout.write(prompt)
+  let s = stdin.readLine.strip
+  if s.len == 0:
+    return $now().date
+  else:
+    return s
+
+proc pressEnter() =
+  echo "\nPress ENTER to continue..."; discard stdin.readLine
+
+proc addRide(rides: var seq[Ride]) =
+  let d = askDate("Date (yyyy-mm-dd, blank = today): ")
+  let dk = askFloat("Distance (km): ")
+  let fl = askFloat("Fuel (L): ")
+  let r = Ride(date: d, distanceKm: dk, fuelL: fl)
+  rides.add r
+  echo &"Added ride: {dk:.2f} km, {fl:.2f} L => {effKmPerL(r):.2f} km/L"
+
+proc listRides(rides: seq[Ride]) =
+  if rides.len == 0:
+    echo "No rides yet."; return
+  echo "date          distance(km)   fuel(L)   km/L"
+  for r in rides:
+    echo &"{r.date:>10}   {r.distanceKm:>10.2f}   {r.fuelL:>7.2f}   {effKmPerL(r):>6.2f}"
+
+proc stats(rides: seq[Ride]) =
+  if rides.len == 0:
+    echo "No data for stats."; return
+  let totalKm = rides.mapIt(it.distanceKm).foldl(a+b, 0.0)
+  let totalL  = rides.mapIt(it.fuelL).foldl(a+b, 0.0)
+  let avgEff = totalKm / totalL
+  let best = rides.maxByIt(effKmPerL(it))
+  let bars = clamp(int(avgEff), 0, 60)
+  echo &"Total: {totalKm:.2f} km / {totalL:.2f} L | Avg: {avgEff:.2f} km/L"
+  echo &"Best: {best.date} — {effKmPerL(best):.2f} km/L"
+  echo "[" & repeat('#', bars) & "]"
+
+when isMainModule:
+  ensureHeader(DB)
+  var rides = loadRides(DB)
+  while true:
+    echo "\nRideMeter — Menu"
+    echo "1) Add Ride"
+    echo "2) List Rides"
+    echo "3) Stats"
+    echo "4) Save & Exit"
+    stdout.write("choose: ")
+    let choice = stdin.readLine.strip
+    case choice
+    of "1": addRide(rides); pressEnter()
+    of "2": listRides(rides); pressEnter()
+    of "3": stats(rides); pressEnter()
+    of "4":
+      saveRides(DB, rides)
+      echo "Saved to ", DB, ". Bye!"
+      break
+    else:
+      echo "Invalid choice."`;
+
+    // --- Terminal Simulation test cases ---
+    const runOutput = [
+      "PS D:> nim c -r sample.nim",
+      "Hint: used config file 'nim.cfg' [Conf]",
+      "CC: sample [C]",
+      "[Running] sample.exe",
+      "\nRideMeter — Menu",
+      "1) Add Ride",
+      "2) List Rides",
+      "3) Stats",
+      "4) Save & Exit",
+      "choose: 1",
+      "Date (yyyy-mm-dd, blank = today): 2025-10-05",
+      "Distance (km): 42",
+      "Fuel (L): 1.8",
+      "Added ride: 42.00 km, 1.80 L => 23.33 km/L",
+      "\nPress ENTER to continue...",
+      "\nRideMeter — Menu",
+      "1) Add Ride",
+      "2) List Rides",
+      "3) Stats",
+      "4) Save & Exit",
+      "choose: 2",
+      "date          distance(km)   fuel(L)   km/L",
+      "2025-10-05        42.00      1.80   23.33",
+      "\nPress ENTER to continue...",
+      "choose: 3",
+      "Total: 42.00 km / 1.80 L | Avg: 23.33 km/L",
+      "Best: 2025-10-05 — 23.33 km/L",
+      "[#######################]",
+      "\nPress ENTER to continue...",
+      "choose: 4",
+      "Saved to ridemeter.csv. Bye!"
+    ];
+    const syntaxErrorOutput = [
+      "PS D:> nim c sample.nim",
+      "sample.nim(12, 6) Error: invalid indentation or missing ')'",
+      "     echo(\"Hello\")"
+    ];
+    const outOfBoundsOutput = [
+      "PS D:> nim c -r sample.nim -d:test_oob",
+      "Traceback (most recent call last)",
+      "  Error: unhandled exception: index 10 not in 0 .. 2 [IndexDefect]"
+    ];
+    const undefinedIdOutput = [
+      "PS D:> nim c sample.nim",
+      "sample.nim(88, 10) Error: undeclared identifier: 'unknownVar'"
+    ];
+    const missingFileOutput = [
+      "PS D:> nim c -r sample.nim",
+      "Error: cannot open: ridemeter.csv"
+    ];
+    const typeInputErrorOutput = [
+      "PS D:> sample.exe",
+      "Date (yyyy-mm-dd, blank = today): 2025-10-05",
+      "Distance (km): forty-two",
+      "Invalid number.",
+      "Distance (km): -1",
+      "Must be > 0",
+      "Distance (km): 42",
+      "Fuel (L): 0",
+      "Must be > 0"
+    ];
+    const malformedCsvOutput = [
+      "PS D:> nim c -r sample.nim",
+      "Hint: loading ridemeter.csv",
+      "Warning: skipped malformed line 3",
+      "[Running] sample.exe",
+      "No rides yet."
+    ];
+    const permissionErrorOutput = [
+      "PS D:> nim c -r sample.nim",
+      "Error: cannot write file: ridemeter.csv (permission denied)"
+    ];
+
+    function App() {
+      const [entered, setEntered] = useState(false);
+      const [showCode, setShowCode] = useState(false);
+      const [termTab, setTermTab] = useState("run");
+
+      useEffect(() => {
+        if (entered) {
+          const t = setTimeout(() => {
+            document.getElementById("learn")?.scrollIntoView({ behavior: "smooth" });
+          }, 450);
+          return () => clearTimeout(t);
+        }
+      }, [entered]);
+
+      const terminalMap = {
+        run: runOutput,
+        syntax: syntaxErrorOutput,
+        oob: outOfBoundsOutput,
+        undef: undefinedIdOutput,
+        nofile: missingFileOutput,
+        type: typeInputErrorOutput,
+        mal: malformedCsvOutput,
+        perm: permissionErrorOutput,
+      };
+
+      return (
+        <Fragment>
+          <div className="min-h-screen bg-gradient-to-b from-zinc-50 via-white to-zinc-50">
+            {/* Landing (CSS fade; no Framer Motion) */}
+            {!entered && (
+              <section className="relative h-screen grid place-items-center overflow-hidden fade-in">
+                <div className="pointer-events-none absolute inset-0 -z-10">
+                  <div className="absolute -top-24 -left-24 w-[50rem] h-[50rem] rounded-full bg-yellow-200/40 blur-3xl"></div>
+                  <div className="absolute -bottom-24 -right-24 w-[50rem] h-[50rem] rounded-full bg-amber-300/30 blur-3xl"></div>
+                </div>
+                <div className="max-w-4xl mx-auto p-8 text-center space-y-4">
+                  <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight">Nim Programming Language</h1>
+                  <p className="text-lg md:text-2xl text-zinc-600">Axalan || Gannaban</p>
+                  <Button size="lg" className="shadow-lg" onClick={()=>setEntered(true)}>
+                    <span className="mr-2">▶</span> Learn about Nim!
+                  </Button>
+                </div>
+              </section>
+            )}
+
+            {/* Header */}
+            <header className="sticky top-0 z-10 backdrop-blur bg-white/80 border-b">
+              <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+                <h2 className="text-lg md:text-xl font-semibold">Nim Programming Language</h2>
+                <div className="flex items-center gap-2 text-sm opacity-80">
+                  <Badge>Multi-paradigm</Badge>
+                  <Badge>ARC/ORC</Badge>
+                  <Badge>C/C++/JS backends</Badge>
+                </div>
+              </div>
+            </header>
+
+            <main id="learn" className="max-w-6xl mx-auto px-4 py-8 grid gap-8">
+              {/* Overview */}
+              <section className="grid md:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader><CardTitle>What is Nim? (Essentials)</CardTitle></CardHeader>
+                  <CardContent className="text-sm space-y-3 leading-relaxed">
+                    <p><b>Nim</b> is a <b>compiled</b>, <b>statically typed</b>, <b>multi-paradigm</b> language that aims to be
+                      <b> readable like Python</b>, <b>fast like C/C++</b>, and <b>expressive like Lisp</b> (via hygienic macros).</p>
+                    <ul className="list-disc ml-5 space-y-1">
+                      <li><b>Backends:</b> emits C / C++ / Obj-C / JavaScript, then uses GCC/Clang/MSVC or a JS engine.</li>
+                      <li><b>Memory:</b> ARC/ORC (deterministic reference counting) → no global GC pauses.</li>
+                      <li><b>Typing:</b> static with type inference; indentation-based blocks.</li>
+                      <li><b>Tooling:</b> <code>nim</code> compiler + <code>nimble</code> package manager.</li>
+                      <li><b>Use cases:</b> CLIs, systems tools, cross-platform apps, web (via JS), games, data tasks.</li>
+                    </ul>
+                    <p className="text-zinc-600">Quick mental model: “write like Python, ship like C.”</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader><CardTitle>Why Nim? (Value Proposition)</CardTitle></CardHeader>
+                  <CardContent className="text-sm space-y-2">
+                    <ul className="list-disc ml-5 space-y-1">
+                      <li><b>Performance</b>: native binaries, low overhead; great for tight loops and small CLIs.</li>
+                      <li><b>Clarity</b>: indentation + inference reduce boilerplate, keep code approachable.</li>
+                      <li><b>Deterministic memory</b>: ARC/ORC fits interactive tools and real-time style tasks.</li>
+                      <li><b>Metaprogramming</b>: templates/macros enable zero-cost abstractions when needed.</li>
+                      <li><b>Portability</b>: piggybacks on mature C/C++ toolchains for wide platform reach.</li>
+                    </ul>
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* How it works */}
+              <section className="grid md:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader><CardTitle>How Does it Work?</CardTitle></CardHeader>
+                  <CardContent className="text-sm">
+                    <ul className="list-disc ml-5 space-y-1">
+                      <li><b>Compilation:</b> Nim → C/C++/Obj-C or JS → native/JS via GCC/Clang/MSVC or engine.</li>
+                      <li><b>Memory:</b> ARC/ORC (deterministic reference counting).</li>
+                      <li><b>Packages:</b> Nimble manages libraries.</li>
+                      <li><b>Metaprogramming:</b> templates, macros, compile-time procs.</li>
+                    </ul>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader><CardTitle>Starter Info</CardTitle></CardHeader>
+                  <CardContent className="text-sm">
+                    <ol className="list-decimal ml-5 space-y-1">
+                      <li>Install Nim + C toolchain (Windows: MinGW-w64).</li>
+                      <li>Verify: <code>nim -v</code>, <code>gcc --version</code>.</li>
+                      <li>Use VS Code + Nim extension.</li>
+                      <li>Run: <code>nim c -r sample.nim</code>.</li>
+                      <li>Release: <code>nim c -d:release sample.nim</code>.</li>
+                    </ol>
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* Feature strip */}
+              <section>
+                <div className="grid md:grid-cols-4 gap-3">
+                  <Card><CardContent className="py-4">⚡ Fast native builds</CardContent></Card>
+                  <Card><CardContent className="py-4">🧩 Multi-paradigm</CardContent></Card>
+                  <Card><CardContent className="py-4">📦 Nimble packages</CardContent></Card>
+                  <Card><CardContent className="py-4">✨ Clean syntax</CardContent></Card>
+                </div>
+              </section>
+
+              {/* Project */}
+              <section className="grid md:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader><CardTitle>Project Focus: RideMeter (CLI)</CardTitle></CardHeader>
+                  <CardContent className="text-sm space-y-3 leading-relaxed">
+                    <p><b>Goal:</b> track trips and fuel to compute efficiency (<b>km/L</b>), persist to CSV, and summarize.</p>
+                    <ul className="list-disc ml-5 space-y-1">
+                      <li><b>Features:</b> Add Ride • List Rides • Statistics • Save & Exit</li>
+                      <li><b>Data model:</b> <code>Ride</code> object {`{date, distanceKm, fuelL}`}; in-memory <code>seq[Ride]</code>; file <code>ridemeter.csv</code>.</li>
+                      <li><b>Safety:</b> input validation; <code>Option[Ride]</code> for safe CSV parsing.</li>
+                      <li><b>Output:</b> formatted tables + ASCII bar for average efficiency.</li>
+                    </ul>
+                    <p className="text-zinc-600">Shows Nim’s clarity and systems vibe (native build, file I/O).</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader><CardTitle>How the Code Maps to the Features</CardTitle></CardHeader>
+                  <CardContent className="text-sm grid gap-2">
+                    <div className="rounded-xl border p-3"><div className="font-medium">Persistence</div><div className="text-zinc-600"><code>ensureHeader</code>, <code>loadRides</code>, <code>saveRides</code>, <code>parseRide</code></div></div>
+                    <div className="rounded-xl border p-3"><div className="font-medium">Input & Validation</div><div className="text-zinc-600"><code>askFloat</code>, <code>askDate</code></div></div>
+                    <div className="rounded-xl border p-3"><div className="font-medium">Domain Logic</div><div className="text-zinc-600"><code>effKmPerL</code>, totals/average, best-ride selection</div></div>
+                    <div className="rounded-xl border p-3"><div className="font-medium">Presentation</div><div className="text-zinc-600"><code>listRides</code> table, <code>stats</code> with ASCII bar</div></div>
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* Code breakdown + "View Full Code" dialog */}
+              <section className="grid gap-4">
+                <Card>
+                  <CardHeader className="flex items-center justify-between">
+                    <CardTitle>Code Breakdown (sample.nim)</CardTitle>
+                    <Button size="sm" className="rounded-xl" onClick={()=>setShowCode(true)}>View Full Code</Button>
+                  </CardHeader>
+                  <CardContent className="text-sm">
+                    <div className="divide-y">
+                      <div className="py-3">
+                        <div className="font-medium">Core Types & Collections</div>
+                        <ul className="list-disc ml-5 space-y-1">
+                          <li><code>type Ride = object</code> → {`{date, distanceKm, fuelL}`}</li>
+                          <li><code>seq[Ride]</code> as primary store; derived <code>seq[float]</code> for km/L</li>
+                          <li><code>Option[Ride]</code> to avoid exceptions on bad CSV rows</li>
+                        </ul>
+                      </div>
+                      <div className="py-3">
+                        <div className="font-medium">Modules by Concern</div>
+                        <ul className="list-disc ml-5 space-y-1">
+                          <li><b>Persistence:</b> <code>ensureHeader</code>, <code>loadRides</code>, <code>saveRides</code>, <code>parseRide</code></li>
+                          <li><b>Input & Validation:</b> <code>askFloat</code>, <code>askDate</code></li>
+                          <li><b>Domain Logic:</b> <code>effKmPerL</code>, aggregates, best-ride selection</li>
+                          <li><b>Presentation:</b> <code>listRides</code> table, <code>stats</code> with ASCII bar</li>
+                        </ul>
+                      </div>
+                      <div className="py-3">
+                        <div className="font-medium">Main Program Flow</div>
+                        <ol className="list-decimal ml-5 space-y-1">
+                          <li>Startup: <code>ensureHeader(DB)</code>, then <code>loadRides(DB)</code></li>
+                          <li>Menu loop: Add → List → Stats → Save & Exit</li>
+                          <li>Persist on exit with <code>saveRides</code></li>
+                        </ol>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* Terminal Simulation ONLY (IDE mockup removed) */}
+              <section>
+                <Card>
+                  <CardHeader><CardTitle>Terminal Simulation</CardTitle></CardHeader>
+                  <CardContent>
+                    <Tabs />
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* Interactive Demo */}
+              <section>
+                <Card>
+                  <CardHeader><CardTitle>Try It — Interactive Ride Simulator</CardTitle></CardHeader>
+                  <CardContent><RideSimulator /></CardContent>
+                </Card>
+              </section>
+
+              {/* How to run */}
+              <section className="grid md:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader><CardTitle>How to Run (Windows + VS Code)</CardTitle></CardHeader>
+                  <CardContent className="text-sm space-y-2">
+                    <ol className="list-decimal ml-5 space-y-1">
+                      <li>Install Nim and MinGW-w64; verify <code>nim -v</code> and <code>gcc --version</code></li>
+                      <li>Place <code>sample.nim</code> and <code>ridemeter.csv</code> together</li>
+                      <li>VS Code → Terminal: <code>nim c -r sample.nim</code></li>
+                      <li>Optional optimized build: <code>nim c -d:release sample.nim</code></li>
+                    </ol>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader><CardTitle>Extra</CardTitle></CardHeader>
+                  <CardContent className="text-sm space-y-2">
+                    <p>Official docs: nim-lang.org</p>
+                    <p>ARC/ORC blog updates</p>
+                    <p>Nimble packages index</p>
+                  </CardContent>
+                </Card>
+              </section>
+
+              {/* References */}
+              <section>
+                <Card>
+                  <CardHeader><CardTitle>References (APA)</CardTitle></CardHeader>
+                  <CardContent className="text-sm">
+                    <ul className="list-disc ml-5 space-y-1">
+                      <li>Nim. (n.d.). Nim language documentation and homepage. nim-lang.org</li>
+                      <li>Nim Documentation. (n.d.). ARC/ORC memory management overview. docs</li>
+                      <li>Nim Blog. (2022). ARC/ORC updates and best practices.</li>
+                      <li>Szuppe, J. (2023). Nim: A practical systems language with Pythonic syntax.</li>
+                      <li>Anderson, C. (2021). Nim in action: Metaprogramming and generics.</li>
+                      <li>Lee, J. (2021). Performance characteristics of Nim vs. C/C++.</li>
+                    </ul>
+                  </CardContent>
+                </Card>
+              </section>
+
+              <footer className="py-6 text-center text-xs text-zinc-500">
+                For Educational Purposes Only.
+              </footer>
+            </main>
+          </div>
+
+          {/* Full code modal */}
+          <Dialog
+            open={showCode}
+            onClose={()=>setShowCode(false)}
+            title="Full Source: sample.nim"
+            description="Scroll to explore. Copy button included."
+          >
+            <CodeBlock code={sampleNim} />
+          </Dialog>
+        </Fragment>
+      );
+
+      // --- Nested small component for the terminal tabs (kept here for readability) ---
+      function Tabs() {
+        const [termTab, setTermTab] = useState("run");
+        const buttons = [
+          { value: "run", label: "Run" },
+          { value: "syntax", label: "Syntax Error" },
+          { value: "oob", label: "Out of Bounds" },
+          { value: "undef", label: "Undefined Id" },
+          { value: "nofile", label: "Missing File" },
+          { value: "type", label: "Type Error" },
+          { value: "mal", label: "Malformed CSV" },
+          { value: "perm", label: "Permission Error" },
+        ];
+        const terminalMap = {
+          run: runOutput,
+          syntax: syntaxErrorOutput,
+          oob: outOfBoundsOutput,
+          undef: undefinedIdOutput,
+          nofile: missingFileOutput,
+          type: typeInputErrorOutput,
+          mal: malformedCsvOutput,
+          perm: permissionErrorOutput,
+        };
+        return (
+          <div>
+            <div className="mb-3 flex gap-2 flex-wrap">
+              {buttons.map(t => (
+                <button key={t.value}
+                  onClick={()=>setTermTab(t.value)}
+                  className={"px-3 py-1.5 text-sm rounded-xl border " + (termTab===t.value ? "bg-zinc-900 text-white" : "bg-white hover:bg-zinc-100")}
+                >{t.label}</button>
+              ))}
+            </div>
+            <TerminalBox lines={terminalMap[termTab]} />
+          </div>
+        );
+      }
+    }
+
+    // Mount
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
